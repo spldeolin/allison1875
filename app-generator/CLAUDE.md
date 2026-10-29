@@ -22,12 +22,7 @@
 
 ## Config 字段
 
-| 字段                      | 类型     | 默认值         | 说明              |
-|-------------------------|--------|-------------|-----------------|
-| `appDslPath`            | File   | `./app.yml` | DSL 输入路径        |
-| `appGeneratorOutputDir` | File   | `./output`  | 输出根目录           |
-| `appGeneratorModule`    | String | （全限定类名）     | Guice Module 类名 |
-
+`appDslPath` / `appGeneratorOutputDir` / `appGeneratorModule` 的默认值见 common 模块 `Config.applyDefaults()`。
 form-generator 委托还依赖：`jdbcUrl`、`schema`、`userName`、`password`、`author` 等公共字段。
 
 ## app.yml DSL 结构
@@ -47,15 +42,6 @@ menus: # MenuDef 列表
       items: [ ... ]
       indices: [ ... ]
 ```
-
-### AppDef 字段
-
-| 字段        | 类型              | 必填 | 说明                                            |
-|-----------|-----------------|----|-----------------------------------------------|
-| namespace | String          | 是  | Java 包名，`^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*$` |
-| name      | String          | 是  | UpperCamel 应用名                                |
-| title     | String          | 是  | 用户可见标题                                        |
-| menus     | List\<MenuDef\> | 是  | 菜单定义列表                                        |
 
 ### MenuDef 字段
 
@@ -131,13 +117,7 @@ menus: # MenuDef 列表
 
 ### 前端骨架 CRUD 协议
 
-`frontend-skeleton/src/core/protocol/` 中定义了前后端交互约定：
-
-- `CrudAction`: `'list' | 'create' | 'update' | 'delete' | 'getDetail'`
-- `endpointOf(formName, action)`: 生成 `/api/v1/{lower}/{action}{FormName}` URL
-- `buildCreateRequest`: 仅传 `canInputOnInit !== false` 的字段（无 bizId）
-- `buildUpdateRequest`: 传 bizId + `canInputOnEdit !== false` 的字段
-- `handleSubmit`: 根据 `modalMode` 路由到 create 或 update 接口
+前后端交互契约（endpoint 规则、create/update 请求构造的字段筛选逻辑）由 `frontend-skeleton/src/core/protocol/` 源码定义，二次开发视角的说明见 `src/main/resources/frontend-skeleton/CLAUDE.md`。
 
 ## 关键约束
 
@@ -152,8 +132,7 @@ menus: # MenuDef 列表
 
 ## IT 测试
 
-IT 位于 `allison1875-cli` 模块（所有 tool 共用入口 `Entrypoint`），尚无专属 IT。新增 IT 时遵循标准模式：继承 `ItBaseTest`，资源放
-`allison1875-cli/src/test/resources/it/app-generator/<caseName>/`。
+尚无专属 IT；IT 位于 `allison1875-cli` 模块，规范见其 CLAUDE.md，资源放 `allison1875-cli/src/test/resources/it/app-generator/<caseName>/`。
 
 ## 完整 DSL 示例
 

@@ -3,6 +3,7 @@
 ## DSL 赋值规则
 
 Query-Transformer 对 Design chain DSL 存在**编译时类型 vs 转换时类型**的区分，这是最常见的 AI 误用点。
+该机制的决策背景（编译时桩设计及其代价）见仓库根 `docs/adr/0003-design-compile-time-stub.md`。
 
 **编译时类型：** Design chain 方法（如 `.list()`）始终返回 `List<TXxxEntity>`，因为 Design 类是编译时桩。
 

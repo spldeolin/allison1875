@@ -1,4 +1,4 @@
-# Common 模块 — DI 与 AST 模式参考
+# Common 模块 — DI、Config 与 AST 模板参考
 
 ## DI 模式模板
 
@@ -82,12 +82,27 @@ public class Xxx implements Allison1875Game {
 }
 ```
 
+## ExpansionService 模式
+
+接口用 `@ImplementedBy` 声明无操作默认实现，通过 Guice 模块绑定覆盖。用于跨工具扩展而不引入硬依赖。
+
+**机制：** 工具 A（如 form-generator）定义 ExpansionService 接口 + 无操作默认实现。工具 B（如 app-generator）通过 `Allison1875.prepareDomain()` + 自行构建注射器 + `Modules.override()` 注入自定义实现。
+
+**`prepareDomain(Config, String)` 用法：** 调用此方法完成 domain 解析 + sourceRoot 解析 + DomainContext 设置后，调用方可自行构建注射器（跳过 `letsGo()` 的标准流程）。
+
+**现有扩展点：**
+- `ServiceLayerExpansionService` — handler-transformer 的 Service 层代码扩展点
+- `CommonItemsExpansionService` — form-generator 的公共字段注入扩展点
+- `MutationExpansionService` — form-generator 的 Create/Update/Delete 方法体扩展点
+- `MapperLayerExpansionService` — query-transformer 的 Mapper 参数与 ORDER BY 扩展点
+
 ## Config 构造
 
 - `Config` 和 `DomainConfig` 使用 `@Value` + `@Jacksonized` + `@Builder(toBuilder = true)`，反序列化后不可变
-- `Config.fromYaml(File)` 是唯一的构造入口：反序列化 → 应用默认值 → 校验
+- `Config.fromYaml(File)` 是唯一的构造入口，内部依次完成：反序列化 → `applyDefaults()` 填充默认值 → `validate()` 校验（失败抛 `Allison1875Exception`）
+- 默认值与校验规则以源码为单一真源：`common/src/main/java/com/spldeolin/allison1875/common/config/` 下的 `Config.java`（`applyDefaults()` / `validate()`）与 `DomainConfig.java`（`applyDefaults()`）；面向接入场景的字段参考见 `skills/integrate-allison1875/SKILL.md`
 - 运行时需要覆盖配置时使用 `config.toBuilder().field(newValue).build()` 派生副本
-- `DataModelArg`、`FieldArg`、`GenerateMvcHandlerArgs` 等 DTO 通过 `validate()` 方法在使用方内部进行编程式校验
+- DTO（`DataModelArg`、`FieldArg` 等）通过编程式 `validate()` 在使用方内部校验（ADR-0002）
 
 ### Config 覆盖模式（toBuilder + 新 Injector）
 
@@ -108,69 +123,9 @@ Injector pgInjector = Guice.createInjector(pgModule);
 pgInjector.getInstance(pgModule.declareMainService()).play();
 ```
 
-### 校验规则
-
-`Config.validate()` 在 `fromYaml()` 内部自动执行，失败抛 `Allison1875Exception`：
-
-1. `domains` 不能为空
-2. persistence-generator：`jdbcUrl` 非空时要求 `userName`、`password`、`schema` 同时非空
-3. doc-analyzer：`flushTo` 包含 YAPI 时要求 `yapiUrl`+`yapiToken`；包含 MARKDOWN 要求 `markdownDir`；包含 DSL 要求 `dslDir`；包含 SHOWDOC 要求 `showdocUrl`+`showdocApiKey`+`showdocApiToken`
-4. codeSnippet：`requestResult*` 四个字段全有或全无
-5. DomainConfig：级联校验所有必填字段（name、各 *Module、各 *Package、mapperXmlDirs、wholeDTOPackage）
-
-### Config 默认值速查表
-
-以下字段在 `.allison1875.yml` 中可省略，`applyDefaults()` 会填充默认值：
-
-| 字段 | 默认值 |
-|------|--------|
-| author | `"Allison 1875"` |
-| isDataModelWithoutLombok | `false` |
-| enableNoModifyAnnounce | `true` |
-| enableJavaxMoveToJakarta | `false` |
-| enableOneService | `false` |
-| tables | `[]` |
-| enableGenerateDesign | `true` |
-| isEntityEndWithEntity | `true` |
-| wholeDTONamePostfix | `"WholeDTO"` |
-| dependencyDirsOrJavaFilePath | `[]` |
-| globalUrlPrefix | `""` |
-| flushTo | `[MARKDOWN]` |
-| markdownDir | `api-docs` |
-| showdocBaseCatName | `"doc-analyzer"` |
-| dslDir | `api-dsls` |
-| singleEndpointPerMarkdown | `false` |
-| getEnumCodeMethodName | `"getCode"` |
-| getEnumTitleMethodName | `"getTitle"` |
-| appDslPath | `./app.yml` |
-| appGeneratorOutputDir | `./output` |
-| dslPath | `./forms.yml` |
-| 各 *Module | 对应模块的标准全限定类名 |
-
-CodeSnippet 默认值：
-
-| 字段 | 默认值 |
-|------|--------|
-| controllerRequestMapping | `"/api/v1/${formName}"` |
-| shortUuidGeneration | `"UUID.randomUUID().toString().replaceAll(\"-\", \"\").toLowerCase()"` |
-| collectionEmptyCheck | `"${list} == null || ${list}.isEmpty()"` |
-| bizExceptionQualifier | `"java.lang.RuntimeException"` |
-
-DomainConfig 默认值：
-
-| 字段 | 默认值 |
-|------|--------|
-| mapperXmlDirs | `[src/main/resources/mapper]` |
-
 ### DomainConfig SourceRoot 解析
 
-`Allison1875.resolveSourceRoots(DomainConfig)` 返回新实例（不 mutate），自动从 `*Module` 路径推导 `*SourceRoot`：
-
-- `controllerSourceRoot` = `{controllerModule}/src/main/java`
-- `dtoSourceRoot` = `{dtoModule}/src/main/java`
-- 其余同理
-
-SourceRoot 字段标注 `@JsonIgnore` + `@EqualsAndHashCode.Exclude` + `@ToString.Exclude`，不参与 YAML 反序列化和对象比较。
+`Allison1875.resolveSourceRoots(DomainConfig)` 返回新实例（不 mutate），自动从各 `*Module` 路径推导对应 `*SourceRoot`（如 `controllerSourceRoot = {controllerModule}/src/main/java`，其余同理）。SourceRoot 字段标注 `@JsonIgnore` + `@EqualsAndHashCode.Exclude` + `@ToString.Exclude`，不参与 YAML 反序列化和对象比较。
 
 ## File Snapshot & Rollback
 

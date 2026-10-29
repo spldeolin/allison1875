@@ -155,14 +155,14 @@ app-generator 生成时替换：`__S3_ENDPOINT__`、`__S3_REGION__`、`__S3_BUCK
 
 ## 已生成代码的模式
 
-每个表单生成 4 个接口，遵循统一模式：
+每个表单生成 5 个接口（create / update / list / getDetail / delete），遵循统一模式（以 Form=`Book` 为例）：
 
-- **Controller**: `/api/v1/{formName}/save|list|getDetail|delete`，全部 POST
-- **Service**: 每个动作独立接口 + 实现（如 `SaveOrderService` / `SaveOrderServiceImpl`）
-- **DTO**: 请求 `{Action}{FormName}Req`，响应 `{Action}{FormName}Resp`
+- **Controller**: 全部 POST，路径 `/api/v1/{lowerCamelFormName}/{handler}`，handler 为 `createBook` / `updateBook` / `listBooks` / `getBookDetail` / `deleteBook`
+- **Service**: 每个动作独立接口 + 实现（如 `CreateBookService` / `CreateBookServiceImpl`）
+- **DTO**: 请求 `{Handler}Req`，响应 `{Handler}Resp`（update / delete 无 Resp；create 的 Resp 含 bizKey）
 - **Entity**: 与 DB 表一一映射，含 `createdAt`/`updatedAt`
 - **Mapper**: 接口 + XML，基础 CRUD 方法已生成
-- **bizKey**: `{formName}Code`（UUID 字符串），贯穿前后端
+- **bizKey**: `{formName}Code`（UUID 字符串），贯穿前后端（DTO 侧字段名如 `bookCode`；Entity 内置字段名为 `bizId`）
 
 ## 二次开发指导原则
 

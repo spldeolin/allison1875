@@ -5,6 +5,8 @@
 `form-generator` 从 `forms.yml` 生成完整的 CRUD 栈：DDL、Entity、Mapper、Mapper XML、Controller、Service、DTO、Enum。
 它是唯一的 composite tool，内部链式调用 persistence-generator → handler-transformer → doc-analyzer → query-transformer。
 
+Form / Item / Builtin item 等术语的正名见仓库根 `CONTEXT.md`。
+
 ## forms.yml 结构
 
 ```yaml
@@ -133,7 +135,6 @@ isNonVoid=true 抛业务异常）、非空串=覆盖。canInputOnEdit=false 时�
   - `isNonVoid=true`：`if (req.getX() != null) { if (req.getX().isEmpty()) throw new BizException("{title}不能为空"); entity.setX(req.getX()); }`
   - `isNonVoid=false`：`if (req.getX() != null) { entity.setX(req.getX()); }`
   - 空判用 JDK `String.isEmpty()`；异常类型取 `config.getCodeSnippet().getBizExceptionQualifier()`，文案 `{title}不能为空`。
-- **死代码**：`ItemService.getValidationStatement()` 已删除（save 拆 create/update 后无调用者）；null-skip 块由 `UpdateApiServiceImpl` 内联生成，不复用该方法。
 
 前端承载这套三态协议的交互见 `app-generator/src/main/resources/frontend-skeleton/CLAUDE.md` 的「Secret 字段编辑交互」。
 

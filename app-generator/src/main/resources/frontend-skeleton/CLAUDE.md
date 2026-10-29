@@ -199,14 +199,8 @@ import { checkPermission } from '@/directives/usePermission'
 
 ```
 src/
-├── directives/
-│   ├── permission.ts          ← v-permission 指令
-│   └── usePermission.ts       ← checkPermission 函数
 ├── pages/
 │   ├── {FormName}Page.vue     ← 页面覆盖
-│   ├── RolePage.vue           ← 内置：角色权限页
-│   ├── UserPage.vue           ← 内置：用户页
-│   ├── TEMPLATE.vue.example   ← 起始模板
 │   └── components/            ← pages 内部复用的组件（可选）
 ├── stores/
 │   └── auth.ts                ← 认证状态 + hasPermission()

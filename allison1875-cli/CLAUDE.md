@@ -58,9 +58,6 @@ void shouldGenerateExpectedOutput() {
 ## 常用命令
 
 ```bash
-# 跑全部测试
-mvn test
-
 # 跑某个 tool 的全部 IT
 mvn test -pl allison1875-cli -am -Dtest="com.spldeolin.allison1875.cli.it.formgenerator.*"
 
