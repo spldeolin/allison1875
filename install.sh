@@ -24,6 +24,7 @@ INSTALL_BIN_DIR="/usr/local/bin"
 BIN_NAME="allison1875"
 UNINSTALL_BIN_NAME="allison1875-uninstall"
 CLI_MODULE="allison1875-cli"
+PERSISTENCE_CLI_MODULE="persistence-generator-cli"
 CLONE_DIR=""
 UNINSTALL=false
 
@@ -70,6 +71,12 @@ do_uninstall() {
     if [ -f "${INSTALL_BIN_DIR}/${BIN_NAME}" ]; then
         rm -f "${INSTALL_BIN_DIR}/${BIN_NAME}"
         info "Removed ${INSTALL_BIN_DIR}/${BIN_NAME}"
+        removed=true
+    fi
+
+    if [ -f "${INSTALL_BIN_DIR}/persistence-generator" ]; then
+        rm -f "${INSTALL_BIN_DIR}/persistence-generator"
+        info "Removed ${INSTALL_BIN_DIR}/persistence-generator"
         removed=true
     fi
 
@@ -196,6 +203,14 @@ install_jar() {
     mkdir -p "${INSTALL_LIB_DIR}"
     cp -f "${fat_jar}" "${INSTALL_LIB_DIR}/${CLI_MODULE}.jar"
     info "Installed jar to ${INSTALL_LIB_DIR}/${CLI_MODULE}.jar"
+
+    local persistence_fat_jar="${CLONE_DIR}/${PERSISTENCE_CLI_MODULE}/target/persistence-generator.jar"
+    if [ ! -f "${persistence_fat_jar}" ]; then
+        error "Persistence generator jar not found at ${persistence_fat_jar}"
+        exit 1
+    fi
+    cp -f "${persistence_fat_jar}" "${INSTALL_LIB_DIR}/${PERSISTENCE_CLI_MODULE}.jar"
+    info "Installed jar to ${INSTALL_LIB_DIR}/${PERSISTENCE_CLI_MODULE}.jar"
 }
 
 install_scripts() {
@@ -208,6 +223,15 @@ EOF
     chmod +x "${wrapper}"
     info "Installed ${wrapper}"
 
+    # Standalone persistence-generator wrapper
+    local persistence_wrapper="${INSTALL_BIN_DIR}/persistence-generator"
+    cat > "${persistence_wrapper}" << 'EOF'
+#!/usr/bin/env bash
+exec java -jar /usr/local/lib/allison1875/persistence-generator-cli.jar "$@"
+EOF
+    chmod +x "${persistence_wrapper}"
+    info "Installed ${persistence_wrapper}"
+
     # Uninstall script
     local uninstaller="${INSTALL_BIN_DIR}/${UNINSTALL_BIN_NAME}"
     cat > "${uninstaller}" << 'UNINSTALL_EOF'
@@ -215,6 +239,7 @@ EOF
 set -euo pipefail
 echo "Uninstalling Allison 1875 CLI..."
 rm -f /usr/local/bin/allison1875
+rm -f /usr/local/bin/persistence-generator
 rm -f /usr/local/bin/allison1875-uninstall
 rm -rf /usr/local/lib/allison1875
 echo "Done. Allison 1875 CLI has been removed."
@@ -232,6 +257,7 @@ verify() {
         echo ""
         echo "  Usage:"
         echo "    ${BIN_NAME} --tool=<tool> --domain=<name> --config=<path/to/.allison1875.yml>"
+        echo "    persistence-generator --help"
         echo ""
         echo "  Uninstall:"
         echo "    ${UNINSTALL_BIN_NAME}"

@@ -38,6 +38,20 @@ To install a specific branch or tag:
 curl -fsSL https://raw.githubusercontent.com/spldeolin/allison1875/master/install.sh | bash -s -- --branch 13.0
 ```
 
+安装脚本同时提供 `persistence-generator` 独立入口。它直接根据命令行参数生成 Entity、Mapper 和 Mapper XML，不读取 `.allison1875.yml`，也不生成 Design。
+
+```bash
+persistence-generator --module=dao \
+  --entity-package=com.example.entity \
+  --mapper-package=com.example.mapper \
+  --mapper-xml-dir=src/main/resources/mapper \
+  --ddl=@sql/schema.sql --format=json
+```
+
+运行 `persistence-generator --help` 查看完整参数。相对 `--mapper-xml-dir` 路径以 `--module` 为基准，`--ddl=@path` 从 UTF-8 文件读取 DDL。
+
+入口会在写盘前检查数据库列类型。遇到当前映射范围之外的类型时返回 `unsupported-column-type`，并列出受影响的 `table.column`。
+
 ### Usage
 
 ```bash

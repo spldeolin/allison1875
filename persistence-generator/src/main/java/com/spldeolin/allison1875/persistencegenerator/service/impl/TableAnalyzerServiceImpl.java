@@ -265,6 +265,10 @@ public class TableAnalyzerServiceImpl implements TableAnalyzerService {
                     TableAnalysisDTO tableAnalysis = new TableAnalysisDTO();
                     SQLExpr tableSourceExpr = createTable.getTableSource().getExpr();
                     String tableName = ((SQLName) tableSourceExpr).getSimpleName().replace("`", "");
+                    if (CollectionUtils.isNotEmpty(config.getTables()) && !config.getTables().contains(tableName)) {
+                        log.info("skip ddl table due to tables filter, tableName={}", tableName);
+                        return;
+                    }
                     tableAnalysis.setTableName(tableName);
                     String upperCamelTableName = MoreStringUtils.toUpperCamel(tableName);
                     tableAnalysis.setEntityName(upperCamelTableName + endWith());

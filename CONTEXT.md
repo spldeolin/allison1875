@@ -18,6 +18,12 @@ _Avoid_: 聚合工具
 目标项目中的一个业务领域（如 user、order），由 `.allison1875.yml` 的 `domains` 段定义，绑定各层代码所在的 Maven 模块与包名。
 _Avoid_: 项目、工程（指整个目标 codebase 时）
 
+### 持久层
+
+**持久层生成**:
+根据 DDL 或 MySQL `information_schema` 生成 Entity、Mapper 和 Mapper XML 的过程。Design 属于查询 DSL 的编译期桩，不属于独立持久层入口的输出。
+_Avoid_: 数据库脚手架
+
 ### DSL
 
 **Form**:

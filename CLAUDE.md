@@ -20,6 +20,7 @@ allison1875/                            parent POM
 ├── allison1875-cli/                    CLI 入口 (Entrypoint.main) + 全部 JUnit 5 IT
 ├── handler-transformer/                Java DSL → Controller + Service + DTO
 ├── persistence-generator/              DB DDL → Entity + Mapper + Mapper XML + Design
+├── persistence-generator-cli/          独立持久层入口（命令行参数 → Entity + Mapper + XML）
 ├── query-transformer/                  QueryChain DSL → MyBatis CRUD + SQL
 ├── star-transformer/                   StarChain DSL → join 查询 + 数据组装
 ├── doc-analyzer/                       Controller → API 文档
@@ -33,6 +34,7 @@ allison1875/                            parent POM
 mvn verify                                      # 全部测试（含 IT）+ JaCoCo 聚合报告
                                                 # → allison1875-cli/target/site/jacoco-aggregate/index.html
 mvn test -pl allison1875-cli -am -Dtest=BasicMarkdownItTest   # 定向单个测试类
+mvn test -pl persistence-generator-cli -am                    # 独立持久层入口测试
 ```
 
 ## 关键规则（AI 高频犯错点）
