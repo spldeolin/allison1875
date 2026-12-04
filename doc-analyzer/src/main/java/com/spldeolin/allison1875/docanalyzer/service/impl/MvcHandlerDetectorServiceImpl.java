@@ -18,6 +18,7 @@ import com.spldeolin.allison1875.common.exception.Allison1875Exception;
 import com.spldeolin.allison1875.common.service.AnnotationExprService;
 import com.spldeolin.allison1875.common.util.CollectionUtils;
 import com.spldeolin.allison1875.common.util.CompilationUnitUtils;
+import com.spldeolin.allison1875.common.util.WildcardUtils;
 import com.spldeolin.allison1875.docanalyzer.dto.MvcControllerDTO;
 import com.spldeolin.allison1875.docanalyzer.dto.MvcHandlerDTO;
 import com.spldeolin.allison1875.docanalyzer.service.MvcHandlerDetectorService;
@@ -82,7 +83,7 @@ public class MvcHandlerDetectorServiceImpl implements MvcHandlerDetectorService 
                     if (CollectionUtils.isNotEmpty(config.getMvcHandlerQualifierWildcards())) {
                         if (config.getMvcHandlerQualifierWildcards().stream().noneMatch(
                                 wildcard -> MethodQualifierUtils.getTypeQualifierWithMethodName(mvcHandlerMd)
-                                        .matches(convertGlobToRegex(wildcard)))) {
+                                        .matches(WildcardUtils.toRegex(wildcard)))) {
                             continue;
                         }
                     }
@@ -143,95 +144,6 @@ public class MvcHandlerDetectorServiceImpl implements MvcHandlerDetectorService 
             log.error("cannot load class [{}]", qualifier, e);
             throw e;
         }
-    }
-
-    private String convertGlobToRegex(String glob) {
-        int length = glob.length();
-        StringBuilder sb = new StringBuilder(length + 12);
-        // Remove beginning and ending * globs because they're useless
-//        if (glob.startsWith("*")) {
-//            glob = glob.substring(1);
-//            length--;
-//        }
-//        if (glob.endsWith("*")) {
-//            glob = glob.substring(0, length - 1);
-//        }
-        boolean escaping = false;
-        int inCurlies = 0;
-        for (char currentChar : glob.toCharArray()) {
-            switch (currentChar) {
-                case '*':
-                    if (escaping) {
-                        sb.append("\\*");
-                    } else {
-                        sb.append(".*");
-                    }
-                    escaping = false;
-                    break;
-                case '?':
-                    if (escaping) {
-                        sb.append("\\?");
-                    } else {
-                        sb.append('.');
-                    }
-                    escaping = false;
-                    break;
-                case '.':
-                case '(':
-                case ')':
-                case '+':
-                case '|':
-                case '^':
-                case '$':
-                case '@':
-                case '%':
-                    sb.append('\\');
-                    sb.append(currentChar);
-                    escaping = false;
-                    break;
-                case '\\':
-                    if (escaping) {
-                        sb.append("\\\\");
-                        escaping = false;
-                    } else {
-                        escaping = true;
-                    }
-                    break;
-                case '{':
-                    if (escaping) {
-                        sb.append("\\{");
-                    } else {
-                        sb.append('(');
-                        inCurlies++;
-                    }
-                    escaping = false;
-                    break;
-                case '}':
-                    if (inCurlies > 0 && !escaping) {
-                        sb.append(')');
-                        inCurlies--;
-                    } else if (escaping) {
-                        sb.append("\\}");
-                    } else {
-                        sb.append("}");
-                    }
-                    escaping = false;
-                    break;
-                case ',':
-                    if (inCurlies > 0 && !escaping) {
-                        sb.append('|');
-                    } else if (escaping) {
-                        sb.append("\\,");
-                    } else {
-                        sb.append(",");
-                    }
-                    break;
-                default:
-                    escaping = false;
-                    sb.append(currentChar);
-            }
-        }
-        return "^" + sb + "$";
     }
 
 }

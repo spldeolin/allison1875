@@ -154,6 +154,11 @@ public class Config {
     List<String> tables;
 
     /**
+     * 生成持久层时忽略的列名通配符，支持glob（*、?、{a,b}），忽略大小写，非必填
+     */
+    List<String> ignoreColumns;
+
+    /**
      * 是否为query-transformer生成Design类
      */
     Boolean enableGenerateDesign;
@@ -331,6 +336,9 @@ public class Config {
         }
         if (raw.tables == null) {
             b.tables(new ArrayList<>());
+        }
+        if (raw.ignoreColumns == null) {
+            b.ignoreColumns(new ArrayList<>());
         }
         if (raw.enableGenerateDesign == null) {
             b.enableGenerateDesign(true);

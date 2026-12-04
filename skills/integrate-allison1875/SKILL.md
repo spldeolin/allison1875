@@ -81,6 +81,7 @@ password: null                  # jdbcUrl 非空时必填
 schema: my_database             # jdbcUrl 非空时必填，JDBC URL 中 /dbname? 的库名
 ddl: null                       # 与 jdbcUrl 二选一；提供 DDL 文本则用内存 H2 构建表结构
 tables: []                      # 可选，默认 []（= schema 下所有表）；可问用户或留空
+ignoreColumns: []               # 可选，默认 []；生成持久层时忽略的列名 glob（*、?、{a,b}，忽略大小写），如 ["bak_*"]；命中主键或逻辑删除列会报错
 enableGenerateDesign: true      # 可选，默认 true；是否生成 Design 类
 isEntityEndWithEntity: true     # 可选，默认 true；Entity 类名是否以 Entity 结尾，看项目现有命名
 deletedSql: null                # 可选；逻辑删除"已删"条件，只支持等式 SQL，从 Mapper XML grep（如 delete_flag = 1）

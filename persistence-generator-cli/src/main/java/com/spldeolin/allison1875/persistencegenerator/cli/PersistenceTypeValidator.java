@@ -15,9 +15,13 @@ import com.alibaba.druid.sql.ast.SQLName;
 import com.alibaba.druid.sql.ast.statement.SQLColumnDefinition;
 import com.alibaba.druid.sql.ast.statement.SQLCreateTableStatement;
 import com.alibaba.druid.util.JdbcConstants;
+import com.spldeolin.allison1875.common.util.WildcardUtils;
 
 /**
- * Validates database column types before the standalone entrypoint writes files.
+ * Scans database columns before the standalone entrypoint writes files.
+ *
+ * <p>Collects unsupported column types, ignored columns matched by glob patterns, and ignore
+ * patterns matching nothing.
  *
  * @author Deolin 2026-11-10
  */
@@ -31,8 +35,8 @@ final class PersistenceTypeValidator {
         throw new UnsupportedOperationException("Never instantiate me.");
     }
 
-    static List<String> findUnsupportedColumns(String ddl, List<String> tables) {
-        List<String> unsupported = new ArrayList<>();
+    static PreflightResult scan(String ddl, List<String> tables, List<String> ignoreColumns) {
+        PreflightResult result = new PreflightResult(ignoreColumns);
         Set<String> tableFilter = new HashSet<>(tables);
         SQLUtils.parseStatements(ddl, JdbcConstants.MYSQL).stream()
                 .filter(SQLCreateTableStatement.class::isInstance)
@@ -41,21 +45,21 @@ final class PersistenceTypeValidator {
                     String tableName = tableName(createTable);
                     if (tableFilter.isEmpty() || tableFilter.contains(tableName)) {
                         for (SQLColumnDefinition column : createTable.getColumnDefinitions()) {
-                            String columnType = column.getDataType().toString();
-                            String dataType = column.getDataType().getName();
-                            if (!isSupported(columnType, dataType)) {
-                                unsupported.add(tableName + "." + column.getName().getSimpleName()
-                                        + " (" + columnType + ")");
+                            String columnName = column.getName().getSimpleName().replace("`", "");
+                            if (result.accept(tableName, columnName)) {
+                                String columnType = column.getDataType().toString();
+                                String dataType = column.getDataType().getName();
+                                result.checkType(tableName, columnName, columnType, dataType);
                             }
                         }
                     }
                 });
-        return unsupported;
+        return result;
     }
 
-    static List<String> findUnsupportedColumns(String jdbcUrl, String user, String password, String schema,
-            List<String> tables) {
-        List<String> unsupported = new ArrayList<>();
+    static PreflightResult scan(String jdbcUrl, String user, String password, String schema,
+            List<String> tables, List<String> ignoreColumns) {
+        PreflightResult result = new PreflightResult(ignoreColumns);
         Set<String> tableFilter = new HashSet<>(tables);
         String sql = "SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_TYPE "
                 + "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
@@ -67,11 +71,10 @@ final class PersistenceTypeValidator {
                 while (resultSet.next()) {
                     String tableName = resultSet.getString("TABLE_NAME");
                     if (tableFilter.isEmpty() || tableFilter.contains(tableName)) {
-                        String dataType = resultSet.getString("DATA_TYPE");
-                        String columnType = resultSet.getString("COLUMN_TYPE");
-                        if (!isSupported(columnType, dataType)) {
-                            unsupported.add(tableName + "." + resultSet.getString("COLUMN_NAME")
-                                    + " (" + columnType + ")");
+                        String columnName = resultSet.getString("COLUMN_NAME");
+                        if (result.accept(tableName, columnName)) {
+                            result.checkType(tableName, columnName, resultSet.getString("COLUMN_TYPE"),
+                                    resultSet.getString("DATA_TYPE"));
                         }
                     }
                 }
@@ -79,7 +82,7 @@ final class PersistenceTypeValidator {
         } catch (SQLException e) {
             throw new IllegalStateException("读取 JDBC 列类型失败: " + e.getMessage(), e);
         }
-        return unsupported;
+        return result;
     }
 
     static String unsupportedMessage(List<String> columns) {
@@ -106,6 +109,54 @@ final class PersistenceTypeValidator {
                     "time", "datetime", "timestamp", "decimal", "double" -> true;
             default -> false;
         };
+    }
+
+    static final class PreflightResult {
+
+        private final List<String> ignoreColumns;
+
+        private final List<String> unsupportedColumns = new ArrayList<>();
+
+        private final List<String> ignoredColumns = new ArrayList<>();
+
+        private final Set<String> matchedIgnorePatterns = new HashSet<>();
+
+        private PreflightResult(List<String> ignoreColumns) {
+            this.ignoreColumns = ignoreColumns;
+        }
+
+        /**
+         * @return true when the column participates in the type check
+         */
+        private boolean accept(String tableName, String columnName) {
+            List<String> hitPatterns = ignoreColumns.stream()
+                    .filter(wildcard -> WildcardUtils.matchesIgnoreCase(wildcard, columnName))
+                    .toList();
+            if (hitPatterns.isEmpty()) {
+                return true;
+            }
+            matchedIgnorePatterns.addAll(hitPatterns);
+            ignoredColumns.add(tableName + "." + columnName);
+            return false;
+        }
+
+        private void checkType(String tableName, String columnName, String columnType, String dataType) {
+            if (!isSupported(columnType, dataType)) {
+                unsupportedColumns.add(tableName + "." + columnName + " (" + columnType + ")");
+            }
+        }
+
+        List<String> getUnsupportedColumns() {
+            return unsupportedColumns;
+        }
+
+        List<String> getIgnoredColumns() {
+            return ignoredColumns;
+        }
+
+        List<String> getUnmatchedIgnorePatterns() {
+            return ignoreColumns.stream().filter(pattern -> !matchedIgnorePatterns.contains(pattern)).toList();
+        }
     }
 
 }

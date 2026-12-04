@@ -37,6 +37,9 @@ import com.spldeolin.allison1875.common.config.DomainContext;
 import com.spldeolin.allison1875.common.enums.ToolEnum;
 import com.spldeolin.allison1875.common.util.JsonUtils;
 import com.spldeolin.allison1875.persistencegenerator.PersistenceGeneratorModule;
+import com.spldeolin.allison1875.persistencegenerator.cli.PersistenceTypeValidator.PreflightResult;
+import com.spldeolin.allison1875.persistencegenerator.exception.IgnoredRequiredColumnException;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Agent-friendly standalone entrypoint for persistence generation.
@@ -47,6 +50,7 @@ import com.spldeolin.allison1875.persistencegenerator.PersistenceGeneratorModule
  *
  * @author Deolin 2026-11-10
  */
+@Slf4j
 public class PersistenceGeneratorEntrypoint {
 
     private static final String DEFAULT_DOMAIN_NAME = "persistence";
@@ -86,7 +90,7 @@ public class PersistenceGeneratorEntrypoint {
             if (tables.isEmpty()) {
                 throw new CliException("数据源中未发现任何表");
             }
-            validateColumnTypes(options);
+            PreflightResult preflight = preflight(options);
 
             String gitUser = readGitUser(module);
             Config config = buildConfig(options, gitUser);
@@ -97,13 +101,19 @@ public class PersistenceGeneratorEntrypoint {
             }
 
             Map<Path, byte[]> after = snapshot(module, options.mapperXmlDir);
-            GenerationReport report = GenerationReport.from(tables, before, after);
+            GenerationReport report = GenerationReport.from(tables, preflight.getIgnoredColumns(), before, after);
             printReport(report, options.format, out);
             return 0;
         } catch (CliException e) {
             printFailure(e, json, out, err);
             return 2;
         } catch (Throwable e) {
+            IgnoredRequiredColumnException ignored = findCause(e, IgnoredRequiredColumnException.class);
+            if (ignored != null) {
+                printFailure(CliException.constraint("ignored-required-column", ignored.getMessage()), json, out,
+                        err);
+                return 2;
+            }
             String message = rootMessage(e);
             err.println("persistence-generator 执行失败: " + message);
             if (json) {
@@ -150,6 +160,7 @@ public class PersistenceGeneratorEntrypoint {
                 .schema(options.schema)
                 .ddl(options.ddl)
                 .tables(options.tables)
+                .ignoreColumns(options.ignoreColumns)
                 .enableGenerateDesign(false)
                 .isEntityEndWithEntity(true)
                 .deletedSql(options.deletedSql)
@@ -193,22 +204,26 @@ public class PersistenceGeneratorEntrypoint {
         }
     }
 
-    private static void validateColumnTypes(CliOptions options) {
-        List<String> unsupported;
+    private static PreflightResult preflight(CliOptions options) {
+        PreflightResult result;
         try {
             if (options.ddl != null) {
-                unsupported = PersistenceTypeValidator.findUnsupportedColumns(options.ddl, options.tables);
+                result = PersistenceTypeValidator.scan(options.ddl, options.tables, options.ignoreColumns);
             } else {
-                unsupported = PersistenceTypeValidator.findUnsupportedColumns(options.jdbcUrl, options.user,
-                        options.password, options.schema, options.tables);
+                result = PersistenceTypeValidator.scan(options.jdbcUrl, options.user, options.password,
+                        options.schema, options.tables, options.ignoreColumns);
             }
         } catch (RuntimeException e) {
             throw new CliException("无法校验数据库列类型: " + rootMessage(e), e);
         }
-        if (!unsupported.isEmpty()) {
-            throw CliException.constraint("unsupported-column-type",
-                    PersistenceTypeValidator.unsupportedMessage(unsupported));
+        for (String pattern : result.getUnmatchedIgnorePatterns()) {
+            log.warn("忽略模式未命中任何列, pattern={}", pattern);
         }
+        if (!result.getUnsupportedColumns().isEmpty()) {
+            throw CliException.constraint("unsupported-column-type",
+                    PersistenceTypeValidator.unsupportedMessage(result.getUnsupportedColumns()));
+        }
+        return result;
     }
 
     private static String readGitUser(Path module) {
@@ -275,6 +290,7 @@ public class PersistenceGeneratorEntrypoint {
         }
         out.println("status=success");
         out.println("tables=" + String.join(",", report.tables));
+        out.println("ignoredColumns=" + String.join(",", report.ignoredColumns));
         out.println("generatedFiles=" + String.join(",", report.generatedFiles));
         out.println("updatedFiles=" + String.join(",", report.updatedFiles));
     }
@@ -321,6 +337,17 @@ public class PersistenceGeneratorEntrypoint {
         project.addAppender(appender);
     }
 
+    private static <T extends Throwable> T findCause(Throwable throwable, Class<T> causeType) {
+        Throwable current = throwable;
+        while (current != null) {
+            if (causeType.isInstance(current)) {
+                return causeType.cast(current);
+            }
+            current = current.getCause() == current ? null : current.getCause();
+        }
+        return null;
+    }
+
     private static String rootMessage(Throwable throwable) {
         Throwable current = throwable;
         while (current.getCause() != null && current.getCause() != current) {
@@ -335,7 +362,8 @@ public class PersistenceGeneratorEntrypoint {
                   persistence-generator --module=<dir> --entity-package=<package>
                     --mapper-package=<package> --mapper-xml-dir=<dir>
                     (--ddl=<sql|@file> | --jdbc-url=<url> --user=<name> --password=<value> --schema=<name>)
-                    [--tables=<table1,table2>] [--deleted-sql=<sql>] [--not-deleted-sql=<sql>]
+                    [--tables=<table1,table2>] [--ignore-columns=<wildcard1,wildcard2>]
+                    [--deleted-sql=<sql>] [--not-deleted-sql=<sql>]
                     [--jakarta] [--format=text|json]
 
                 Fixed behavior:
@@ -374,6 +402,8 @@ public class PersistenceGeneratorEntrypoint {
         private String schema;
 
         private List<String> tables = List.of();
+
+        private List<String> ignoreColumns = List.of();
 
         private String deletedSql;
 
@@ -415,8 +445,8 @@ public class PersistenceGeneratorEntrypoint {
             }
 
             Set<String> known = Set.of("module", "entity-package", "mapper-package", "mapper-xml-dir", "ddl",
-                    "jdbc-url", "user", "password", "schema", "tables", "deleted-sql", "not-deleted-sql",
-                    "format");
+                    "jdbc-url", "user", "password", "schema", "tables", "ignore-columns", "deleted-sql",
+                    "not-deleted-sql", "format");
             for (String key : values.keySet()) {
                 if (!known.contains(key)) {
                     throw new CliException("未知参数: --" + key);
@@ -473,6 +503,13 @@ public class PersistenceGeneratorEntrypoint {
                     throw new CliException("--tables 至少需要一个表名");
                 }
             }
+            String ignoreColumns = values.get("ignore-columns");
+            if (ignoreColumns != null) {
+                options.ignoreColumns = splitIgnorePatterns(ignoreColumns);
+                if (options.ignoreColumns.isEmpty()) {
+                    throw new CliException("--ignore-columns 至少需要一个列名通配符");
+                }
+            }
             options.deletedSql = values.get("deleted-sql");
             options.notDeletedSql = values.get("not-deleted-sql");
             String format = values.get("format");
@@ -484,6 +521,38 @@ public class PersistenceGeneratorEntrypoint {
                 }
             }
             return options;
+        }
+
+        /**
+         * 逗号分隔通配符，但 {} 内的逗号属于 glob 语法，不作为分隔符。
+         */
+        private static List<String> splitIgnorePatterns(String value) {
+            List<String> patterns = new ArrayList<>();
+            StringBuilder current = new StringBuilder();
+            boolean escaping = false;
+            int inCurlies = 0;
+            for (char currentChar : value.toCharArray()) {
+                if (escaping) {
+                    current.append(currentChar);
+                    escaping = false;
+                } else if (currentChar == '\\') {
+                    current.append(currentChar);
+                    escaping = true;
+                } else if (currentChar == '{') {
+                    inCurlies++;
+                    current.append(currentChar);
+                } else if (currentChar == '}') {
+                    inCurlies = inCurlies > 0 ? inCurlies - 1 : 0;
+                    current.append(currentChar);
+                } else if (currentChar == ',' && inCurlies == 0) {
+                    patterns.add(current.toString());
+                    current.setLength(0);
+                } else {
+                    current.append(currentChar);
+                }
+            }
+            patterns.add(current.toString());
+            return patterns.stream().map(String::trim).filter(pattern -> !pattern.isEmpty()).distinct().toList();
         }
 
         private static String required(Map<String, String> values, String key) {
@@ -503,17 +572,22 @@ public class PersistenceGeneratorEntrypoint {
 
         private final List<String> tables;
 
+        private final List<String> ignoredColumns;
+
         private final List<String> generatedFiles;
 
         private final List<String> updatedFiles;
 
-        private GenerationReport(List<String> tables, List<String> generatedFiles, List<String> updatedFiles) {
+        private GenerationReport(List<String> tables, List<String> ignoredColumns, List<String> generatedFiles,
+                List<String> updatedFiles) {
             this.tables = tables;
+            this.ignoredColumns = ignoredColumns;
             this.generatedFiles = generatedFiles;
             this.updatedFiles = updatedFiles;
         }
 
-        static GenerationReport from(List<String> tables, Map<Path, byte[]> before, Map<Path, byte[]> after) {
+        static GenerationReport from(List<String> tables, List<String> ignoredColumns, Map<Path, byte[]> before,
+                Map<Path, byte[]> after) {
             List<String> generated = new ArrayList<>();
             List<String> updated = new ArrayList<>();
             Set<Path> paths = new TreeSet<>((left, right) -> left.toString().compareTo(right.toString()));
@@ -526,13 +600,15 @@ public class PersistenceGeneratorEntrypoint {
                     updated.add(path.toString());
                 }
             }
-            return new GenerationReport(List.copyOf(tables), List.copyOf(generated), List.copyOf(updated));
+            return new GenerationReport(List.copyOf(tables), List.copyOf(ignoredColumns), List.copyOf(generated),
+                    List.copyOf(updated));
         }
 
         Map<String, Object> toMap() {
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("status", "success");
             result.put("tables", tables);
+            result.put("ignoredColumns", ignoredColumns);
             result.put("generatedFiles", generatedFiles);
             result.put("updatedFiles", updatedFiles);
             return result;

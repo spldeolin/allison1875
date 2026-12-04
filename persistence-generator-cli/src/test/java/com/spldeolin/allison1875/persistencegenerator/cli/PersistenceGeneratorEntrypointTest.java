@@ -27,6 +27,7 @@ class PersistenceGeneratorEntrypointTest {
 
         assertEquals(0, exitCode);
         assertTrue(out.toString(StandardCharsets.UTF_8).contains("--mapper-xml-dir"));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("--ignore-columns"));
         assertTrue(err.toString(StandardCharsets.UTF_8).isEmpty());
     }
 
@@ -129,6 +130,120 @@ class PersistenceGeneratorEntrypointTest {
         assertTrue(result.get("error").asText().contains("BLOB"));
         assertTrue(err.toString(StandardCharsets.UTF_8).isEmpty());
         assertFalse(Files.exists(project.resolve("src/main/java/com/example/entity/TUnsupportedEntity.java")));
+    }
+
+    @Test
+    void ignoresWildcardMatchedColumns(@TempDir Path project) throws Exception {
+        Files.createDirectories(project.resolve("src/main/java"));
+        initGit(project);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        String ddl = "CREATE TABLE `t_order` ("
+                + "`id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',"
+                + "`order_no` varchar(64) NOT NULL COMMENT '订单编号',"
+                + "`bak_remark` varchar(255) DEFAULT NULL COMMENT '废弃备注',"
+                + "PRIMARY KEY (`id`), UNIQUE KEY `uk_order_no` (`order_no`)"
+                + ") ENGINE=InnoDB COMMENT='订单表';";
+
+        int exitCode = PersistenceGeneratorEntrypoint.run(new String[] {
+                "--module=" + project,
+                "--entity-package=com.example.entity",
+                "--mapper-package=com.example.mapper",
+                "--mapper-xml-dir=src/main/resources/mapper",
+                "--ddl=" + ddl,
+                "--ignore-columns=bak_*",
+                "--format=json"
+        }, new PrintStream(out), new PrintStream(err));
+
+        assertEquals(0, exitCode, err.toString(StandardCharsets.UTF_8));
+        JsonNode result = JsonUtils.toTree(out.toString(StandardCharsets.UTF_8));
+        assertEquals("t_order.bak_remark", result.get("ignoredColumns").get(0).asText());
+
+        String entity = Files.readString(project.resolve("src/main/java/com/example/entity/TOrderEntity.java"));
+        String mapper = Files.readString(project.resolve("src/main/java/com/example/mapper/TOrderMapper.java"));
+        String xml = Files.readString(project.resolve("src/main/resources/mapper/TOrderMapper.xml"));
+        assertFalse(entity.contains("bakRemark"));
+        assertFalse(mapper.contains("bakRemark"));
+        assertFalse(xml.contains("bak_remark"));
+        assertTrue(entity.contains("orderNo"));
+        assertTrue(xml.contains("order_no"));
+    }
+
+    @Test
+    void ignoresUnsupportedColumnWhenMatched(@TempDir Path project) throws Exception {
+        Files.createDirectories(project.resolve("src/main/java"));
+        initGit(project);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+
+        int exitCode = PersistenceGeneratorEntrypoint.run(new String[] {
+                "--module=" + project,
+                "--entity-package=com.example.entity",
+                "--mapper-package=com.example.mapper",
+                "--mapper-xml-dir=src/main/resources/mapper",
+                "--ddl=CREATE TABLE t_deprecated (id BIGINT PRIMARY KEY, bak_content BLOB)",
+                "--ignore-columns=BAK_*"
+        }, new PrintStream(out), new PrintStream(err));
+
+        assertEquals(0, exitCode, err.toString(StandardCharsets.UTF_8));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("ignoredColumns=t_deprecated.bak_content"));
+        String entity = Files.readString(project.resolve("src/main/java/com/example/entity/TDeprecatedEntity.java"));
+        assertFalse(entity.contains("bakContent"));
+    }
+
+    @Test
+    void rejectsIgnoredPrimaryKey(@TempDir Path project) throws Exception {
+        Files.createDirectories(project.resolve("src/main/java"));
+        initGit(project);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+
+        int exitCode = PersistenceGeneratorEntrypoint.run(new String[] {
+                "--module=" + project,
+                "--entity-package=com.example.entity",
+                "--mapper-package=com.example.mapper",
+                "--mapper-xml-dir=src/main/resources/mapper",
+                "--ddl=CREATE TABLE t_order (bak_id BIGINT PRIMARY KEY, order_no VARCHAR(64))",
+                "--ignore-columns=bak_*",
+                "--format=json"
+        }, new PrintStream(out), new PrintStream(err));
+
+        assertEquals(2, exitCode);
+        JsonNode result = JsonUtils.toTree(out.toString(StandardCharsets.UTF_8));
+        assertEquals("failed", result.get("status").asText());
+        assertEquals("ignored-required-column", result.get("code").asText());
+        assertTrue(result.get("error").asText().contains("t_order.bak_id"));
+        assertTrue(result.get("error").asText().contains("主键"));
+        assertFalse(Files.exists(project.resolve("src/main/java/com/example/entity/TOrderEntity.java")));
+    }
+
+    @Test
+    void rejectsIgnoredDeleteFlagColumn(@TempDir Path project) throws Exception {
+        Files.createDirectories(project.resolve("src/main/java"));
+        initGit(project);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        String ddl = "CREATE TABLE t_order (id BIGINT PRIMARY KEY,"
+                + " is_deleted TINYINT(1) NOT NULL DEFAULT 0)";
+
+        int exitCode = PersistenceGeneratorEntrypoint.run(new String[] {
+                "--module=" + project,
+                "--entity-package=com.example.entity",
+                "--mapper-package=com.example.mapper",
+                "--mapper-xml-dir=src/main/resources/mapper",
+                "--ddl=" + ddl,
+                "--deleted-sql=is_deleted=1",
+                "--not-deleted-sql=is_deleted=0",
+                "--ignore-columns=is_{deleted,removed}",
+                "--format=json"
+        }, new PrintStream(out), new PrintStream(err));
+
+        assertEquals(2, exitCode);
+        JsonNode result = JsonUtils.toTree(out.toString(StandardCharsets.UTF_8));
+        assertEquals("ignored-required-column", result.get("code").asText());
+        assertTrue(result.get("error").asText().contains("t_order.is_deleted"));
+        assertTrue(result.get("error").asText().contains("逻辑删除列"));
+        assertFalse(Files.exists(project.resolve("src/main/java/com/example/entity/TOrderEntity.java")));
     }
 
     private static void initGit(Path project) throws IOException, InterruptedException {

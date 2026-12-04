@@ -9,6 +9,7 @@ import java.time.LocalTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.jooq.DSLContext;
@@ -38,8 +39,10 @@ import com.google.inject.Singleton;
 import com.spldeolin.allison1875.common.config.Config;
 import com.spldeolin.allison1875.common.util.CollectionUtils;
 import com.spldeolin.allison1875.common.util.MoreStringUtils;
+import com.spldeolin.allison1875.common.util.WildcardUtils;
 import com.spldeolin.allison1875.persistencegenerator.dto.IndexDTO;
 import com.spldeolin.allison1875.persistencegenerator.dto.TableAnalysisDTO;
+import com.spldeolin.allison1875.persistencegenerator.exception.IgnoredRequiredColumnException;
 import com.spldeolin.allison1875.persistencegenerator.facade.dto.JavaTypeDTO;
 import com.spldeolin.allison1875.persistencegenerator.facade.dto.PropertyDTO;
 import com.spldeolin.allison1875.persistencegenerator.service.TableAnalyzerService;
@@ -77,6 +80,8 @@ public class TableAnalyzerServiceImpl implements TableAnalyzerService {
 
         // 统一处理
         for (TableAnalysisDTO tableAnalysis : tableAnalyses) {
+
+            removeIgnoredProperties(tableAnalysis);
 
             removeUnsupportedProperties(tableAnalysis);
 
@@ -337,6 +342,47 @@ public class TableAnalyzerServiceImpl implements TableAnalyzerService {
             }
         }
         return null;
+    }
+
+    private void removeIgnoredProperties(TableAnalysisDTO tableAnalysis) {
+        List<String> ignoreColumns = config.getIgnoreColumns();
+        if (CollectionUtils.isEmpty(ignoreColumns)) {
+            return;
+        }
+        Set<String> ignoredColumnNames = tableAnalysis.getProperties().stream()
+                .map(PropertyDTO::getColumnName)
+                .filter(columnName -> ignoreColumns.stream()
+                        .anyMatch(wildcard -> WildcardUtils.matchesIgnoreCase(wildcard, columnName)))
+                .collect(Collectors.toSet());
+        if (ignoredColumnNames.isEmpty()) {
+            return;
+        }
+
+        List<String> violatedColumns = Lists.newArrayList();
+        for (PropertyDTO idProperty : tableAnalysis.getIdProperties()) {
+            if (ignoredColumnNames.contains(idProperty.getColumnName())) {
+                violatedColumns.add(tableAnalysis.getTableName() + "." + idProperty.getColumnName() + "（主键）");
+            }
+        }
+        String deleteFlagName = getDeleteFlagName();
+        if (deleteFlagName != null && ignoredColumnNames.contains(deleteFlagName)) {
+            violatedColumns.add(tableAnalysis.getTableName() + "." + deleteFlagName + "（逻辑删除列）");
+        }
+        if (!violatedColumns.isEmpty()) {
+            throw new IgnoredRequiredColumnException(
+                    "不能忽略持久层生成所依赖的列：\n- " + String.join("\n- ", violatedColumns));
+        }
+
+        tableAnalysis.getProperties().removeIf(property -> ignoredColumnNames.contains(property.getColumnName()));
+        tableAnalysis.getIdProperties().removeIf(property -> ignoredColumnNames.contains(property.getColumnName()));
+        tableAnalysis.getNonIdProperties()
+                .removeIf(property -> ignoredColumnNames.contains(property.getColumnName()));
+        tableAnalysis.getIndices().removeIf(index -> index.getProperties().stream()
+                .anyMatch(property -> property == null || ignoredColumnNames.contains(property.getColumnName())));
+        tableAnalysis.setIsAllPropertiesNotNull(
+                tableAnalysis.getProperties().stream().allMatch(property -> Boolean.TRUE.equals(property.getNotnull())));
+        log.info("remove ignored properties, tableName={}, columnNames={}", tableAnalysis.getTableName(),
+                ignoredColumnNames);
     }
 
     private void removeUnsupportedProperties(TableAnalysisDTO tableAnalysis) {
