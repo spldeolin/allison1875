@@ -122,10 +122,9 @@ SQL 语句）、Design 文件。
 
 ### DefaultValuesItTest
 
-- 验证 DDL 字段默认值到 Entity 初始化表达式的映射
-- `DEFAULT 0`（Integer）→ `0`、`DEFAULT ''`（String）→ `""`、`DEFAULT 0`（Long）→ `0L`
-- `DEFAULT 0`（Boolean / tinyint(1)）→ `false`、`DEFAULT 0.00`（BigDecimal）→ `new BigDecimal("0.00")`
-- 生成的 Entity 字段具有对应的初始化表达式
+- 验证 DDL 字段的 `DEFAULT` 不会生成 Entity 字段的初始化表达式
+- Integer / String / Long / Boolean / BigDecimal 字段均无初始值
+- `DEFAULT` 仅保留在字段 Javadoc 的「默认」说明中
 
 ---
 
