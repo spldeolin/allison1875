@@ -12,10 +12,12 @@ import java.util.Locale;
 import java.util.Set;
 import com.alibaba.druid.sql.SQLUtils;
 import com.alibaba.druid.sql.ast.SQLName;
+import com.alibaba.druid.sql.ast.expr.SQLTextLiteralExpr;
 import com.alibaba.druid.sql.ast.statement.SQLColumnDefinition;
 import com.alibaba.druid.sql.ast.statement.SQLCreateTableStatement;
 import com.alibaba.druid.util.JdbcConstants;
 import com.spldeolin.allison1875.common.util.WildcardUtils;
+import com.spldeolin.allison1875.persistencegenerator.util.EnumCommentUtils;
 
 /**
  * Scans database columns before the standalone entrypoint writes files.
@@ -29,7 +31,8 @@ final class PersistenceTypeValidator {
 
     private static final String SUPPORTED_TYPE_HINT = "支持的映射为 tinyint(1)->Boolean、tinyint->Byte、int->Integer、"
             + "bigint->Long、varchar/char/text/mediumtext/longtext->String、date->LocalDate、"
-            + "time->LocalTime、datetime/timestamp->LocalDateTime、decimal->BigDecimal、double->Double";
+            + "time->LocalTime、datetime/timestamp->LocalDateTime、decimal->BigDecimal、double->Double；"
+            + "列注释声明 @enum <枚举类全限定名> 时，该列映射为声明的枚举类";
 
     private PersistenceTypeValidator() {
         throw new UnsupportedOperationException("Never instantiate me.");
@@ -49,7 +52,9 @@ final class PersistenceTypeValidator {
                             if (result.accept(tableName, columnName)) {
                                 String columnType = column.getDataType().toString();
                                 String dataType = column.getDataType().getName();
-                                result.checkType(tableName, columnName, columnType, dataType);
+                                String comment = column.getComment() instanceof SQLTextLiteralExpr literal
+                                        ? literal.getText() : null;
+                                result.checkType(tableName, columnName, columnType, dataType, comment);
                             }
                         }
                     }
@@ -61,7 +66,7 @@ final class PersistenceTypeValidator {
             List<String> tables, List<String> ignoreColumns) {
         PreflightResult result = new PreflightResult(ignoreColumns);
         Set<String> tableFilter = new HashSet<>(tables);
-        String sql = "SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_TYPE "
+        String sql = "SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, COLUMN_COMMENT "
                 + "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? "
                 + "ORDER BY TABLE_NAME, ORDINAL_POSITION";
         try (Connection connection = DriverManager.getConnection(jdbcUrl, user, password);
@@ -74,7 +79,7 @@ final class PersistenceTypeValidator {
                         String columnName = resultSet.getString("COLUMN_NAME");
                         if (result.accept(tableName, columnName)) {
                             result.checkType(tableName, columnName, resultSet.getString("COLUMN_TYPE"),
-                                    resultSet.getString("DATA_TYPE"));
+                                    resultSet.getString("DATA_TYPE"), resultSet.getString("COLUMN_COMMENT"));
                         }
                     }
                 }
@@ -98,7 +103,10 @@ final class PersistenceTypeValidator {
         return sqlName.getSimpleName().replace("`", "");
     }
 
-    private static boolean isSupported(String columnType, String dataType) {
+    private static boolean isSupported(String columnType, String dataType, String comment) {
+        if (EnumCommentUtils.extractEnumQualifier(comment).isPresent()) {
+            return true;
+        }
         String normalizedColumnType = columnType.toLowerCase(Locale.ROOT);
         String normalizedDataType = dataType.toLowerCase(Locale.ROOT);
         if (normalizedColumnType.contains("tinyint(1)")) {
@@ -140,8 +148,9 @@ final class PersistenceTypeValidator {
             return false;
         }
 
-        private void checkType(String tableName, String columnName, String columnType, String dataType) {
-            if (!isSupported(columnType, dataType)) {
+        private void checkType(String tableName, String columnName, String columnType, String dataType,
+                String comment) {
+            if (!isSupported(columnType, dataType, comment)) {
                 unsupportedColumns.add(tableName + "." + columnName + " (" + columnType + ")");
             }
         }

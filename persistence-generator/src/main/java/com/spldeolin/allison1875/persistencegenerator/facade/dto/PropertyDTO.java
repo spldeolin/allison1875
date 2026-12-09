@@ -29,4 +29,9 @@ public class PropertyDTO {
 
     JavaTypeDTO javaType;
 
+    /**
+     * 枚举列的MyBatis TypeHandler全限定名，非枚举列为null
+     */
+    String typeHandler;
+
 }

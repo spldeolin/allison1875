@@ -68,8 +68,7 @@ public class MapperXmlServiceImpl implements MapperXmlService {
         xmlLines.add(BaseConstant.SINGLE_INDENT + "VALUES");
         xmlLines.add(BaseConstant.DOUBLE_INDENT + "<foreach collection=\"entities\" item=\"one\" separator=\",\">(");
         xmlLines.addAll(TextUtils.formatLines(BaseConstant.TREBLE_INDENT,
-                persistence.getProperties().stream().map(p -> "#{one." + p.getPropertyName() + "}")
-                        .collect(Collectors.toList()), 120));
+                persistence.getProperties().stream().map(p -> param("one.", p)).collect(Collectors.toList()), 120));
         xmlLines.add(BaseConstant.DOUBLE_INDENT + ")</foreach>");
         xmlLines.add("</insert>");
         xmlLines.add("");
@@ -90,8 +89,8 @@ public class MapperXmlServiceImpl implements MapperXmlService {
         xmlLines.add(BaseConstant.DOUBLE_INDENT + "</trim>");
         xmlLines.add(BaseConstant.DOUBLE_INDENT + "<trim prefix=\"VALUE (\" suffix=\")\" suffixOverrides=\",\">");
         for (PropertyDTO property : persistence.getProperties()) {
-            xmlLines.add(BaseConstant.TREBLE_INDENT + String.format("<if test=\"one.%s!=null\"> #{one.%s}, </if>",
-                    property.getPropertyName(), property.getPropertyName()));
+            xmlLines.add(BaseConstant.TREBLE_INDENT + String.format("<if test=\"one.%s!=null\"> %s, </if>",
+                    property.getPropertyName(), param("one.", property)));
         }
         xmlLines.add(BaseConstant.DOUBLE_INDENT + "</trim>");
         xmlLines.add(BaseConstant.SINGLE_INDENT + "</foreach>;");
@@ -121,8 +120,8 @@ public class MapperXmlServiceImpl implements MapperXmlService {
         xmlLines.add(BaseConstant.SINGLE_INDENT + "</trim>");
         xmlLines.add(BaseConstant.SINGLE_INDENT + "<trim prefix=\"VALUES (\" suffix=\")\" suffixOverrides=\",\">");
         for (PropertyDTO property : persistence.getProperties()) {
-            xmlLines.add(BaseConstant.DOUBLE_INDENT + String.format("<if test=\"%s!=null\"> #{%s}, </if>",
-                    property.getPropertyName(), property.getPropertyName()));
+            xmlLines.add(BaseConstant.DOUBLE_INDENT + String.format("<if test=\"%s!=null\"> %s, </if>",
+                    property.getPropertyName(), param(property)));
         }
         xmlLines.add(BaseConstant.SINGLE_INDENT + "</trim>");
         xmlLines.add("</insert>");
@@ -172,8 +171,9 @@ public class MapperXmlServiceImpl implements MapperXmlService {
                 xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + config.getNotDeletedSql());
             }
             xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + onlyPk.getColumnName() + String.format(
-                    " IN (<foreach collection=\"%s\" item=\"one\" separator=\",\">#{one}</foreach>)",
-                    English.plural(MoreStringUtils.toLowerCamel(onlyPk.getPropertyName()))));
+                    " IN (<foreach collection=\"%s\" item=\"one\" separator=\",\">%s</foreach>)",
+                    English.plural(MoreStringUtils.toLowerCamel(onlyPk.getPropertyName())),
+                    "#{one" + typeHandlerSuffix(onlyPk) + "}"));
             xmlLines.add(BaseConstant.SINGLE_INDENT + "</where>");
             xmlLines.add("</select>");
             xmlLines.add("");
@@ -199,8 +199,8 @@ public class MapperXmlServiceImpl implements MapperXmlService {
                 xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + config.getNotDeletedSql());
             }
             for (PropertyDTO idProperty : persistence.getIdProperties()) {
-                xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + idProperty.getColumnName() + " = #{"
-                        + idProperty.getPropertyName() + "}");
+                xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + idProperty.getColumnName() + " = "
+                        + param(idProperty));
             }
             xmlLines.add(BaseConstant.SINGLE_INDENT + "</where>");
             xmlLines.add("</select>");
@@ -214,12 +214,12 @@ public class MapperXmlServiceImpl implements MapperXmlService {
         List<String> xmlLines = Lists.newArrayList();
         xmlLines.add(String.format("<resultMap id=\"all\" type=\"%s\">", entityName));
         for (PropertyDTO id : persistence.getIdProperties()) {
-            xmlLines.add(BaseConstant.SINGLE_INDENT + String.format("<id column=\"%s\" property=\"%s\"/>",
-                    id.getColumnName(), id.getPropertyName()));
+            xmlLines.add(BaseConstant.SINGLE_INDENT + String.format("<id column=\"%s\" property=\"%s\"%s/>",
+                    id.getColumnName(), id.getPropertyName(), typeHandlerAttribute(id)));
         }
         for (PropertyDTO nonId : persistence.getNonIdProperties()) {
-            xmlLines.add(BaseConstant.SINGLE_INDENT + String.format("<result column=\"%s\" property=\"%s\"/>",
-                    nonId.getColumnName(), nonId.getPropertyName()));
+            xmlLines.add(BaseConstant.SINGLE_INDENT + String.format("<result column=\"%s\" property=\"%s\"%s/>",
+                    nonId.getColumnName(), nonId.getPropertyName(), typeHandlerAttribute(nonId)));
         }
         xmlLines.add("</resultMap>");
         xmlLines.add("");
@@ -237,7 +237,7 @@ public class MapperXmlServiceImpl implements MapperXmlService {
         xmlLines.add(BaseConstant.SINGLE_INDENT + "UPDATE " + persistence.getTableName());
         xmlLines.add(BaseConstant.SINGLE_INDENT + "SET");
         for (PropertyDTO nonId : persistence.getNonIdProperties()) {
-            xmlLines.add(BaseConstant.DOUBLE_INDENT + nonId.getColumnName() + " = #{" + nonId.getPropertyName() + "},");
+            xmlLines.add(BaseConstant.DOUBLE_INDENT + nonId.getColumnName() + " = " + param(nonId) + ",");
         }
         // 删除最后一个语句中，最后的逗号
         if (CollectionUtils.isNotEmpty(xmlLines)) {
@@ -249,8 +249,8 @@ public class MapperXmlServiceImpl implements MapperXmlService {
             xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + config.getNotDeletedSql());
         }
         for (PropertyDTO idProperty : persistence.getIdProperties()) {
-            xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + idProperty.getColumnName() + " = #{"
-                    + idProperty.getPropertyName() + "}");
+            xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + idProperty.getColumnName() + " = "
+                    + param(idProperty));
         }
         xmlLines.add(BaseConstant.SINGLE_INDENT + "</where>");
         xmlLines.add("</update>");
@@ -266,8 +266,8 @@ public class MapperXmlServiceImpl implements MapperXmlService {
             xmlLines.add(BaseConstant.SINGLE_INDENT + "UPDATE " + persistence.getTableName());
             xmlLines.add(BaseConstant.SINGLE_INDENT + "<set>");
             for (PropertyDTO nonId : persistence.getNonIdProperties()) {
-                xmlLines.add(BaseConstant.DOUBLE_INDENT + String.format("<if test=\"%s!=null\"> %s = #{%s}, </if>",
-                        nonId.getPropertyName(), nonId.getColumnName(), nonId.getPropertyName()));
+                xmlLines.add(BaseConstant.DOUBLE_INDENT + String.format("<if test=\"%s!=null\"> %s = %s, </if>",
+                        nonId.getPropertyName(), nonId.getColumnName(), param(nonId)));
             }
             xmlLines.add(BaseConstant.SINGLE_INDENT + "</set>");
             xmlLines.add(BaseConstant.SINGLE_INDENT + "<where>");
@@ -275,8 +275,8 @@ public class MapperXmlServiceImpl implements MapperXmlService {
                 xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + config.getNotDeletedSql());
             }
             for (PropertyDTO id : persistence.getIdProperties()) {
-                xmlLines.add(BaseConstant.DOUBLE_INDENT + String.format("AND %s = #{%s}", id.getColumnName(),
-                        id.getPropertyName()));
+                xmlLines.add(BaseConstant.DOUBLE_INDENT + String.format("AND %s = %s", id.getColumnName(),
+                        param(id)));
             }
             xmlLines.add(BaseConstant.SINGLE_INDENT + "</where>");
             xmlLines.add(BaseConstant.SINGLE_INDENT + "</update>");
@@ -371,8 +371,8 @@ public class MapperXmlServiceImpl implements MapperXmlService {
                 xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + config.getNotDeletedSql());
             }
             for (PropertyDTO indexProperty : queryByIndexMethod.getIndexProperties()) {
-                xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + indexProperty.getColumnName() + " = #{"
-                        + indexProperty.getPropertyName() + "}");
+                xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + indexProperty.getColumnName() + " = "
+                        + param(indexProperty));
             }
             xmlLines.add(BaseConstant.SINGLE_INDENT + "</where>");
             xmlLines.add("</select>");
@@ -395,8 +395,8 @@ public class MapperXmlServiceImpl implements MapperXmlService {
             xmlLines.add(BaseConstant.SINGLE_INDENT + "DELETE FROM " + persistence.getTableName());
             xmlLines.add(BaseConstant.SINGLE_INDENT + "<where>");
             for (PropertyDTO idProperty : persistence.getIdProperties()) {
-                xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + idProperty.getColumnName() + " = #{"
-                        + idProperty.getPropertyName() + "}");
+                xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + idProperty.getColumnName() + " = "
+                        + param(idProperty));
             }
             xmlLines.add(BaseConstant.SINGLE_INDENT + "</where>");
             xmlLines.add("</delete>");
@@ -412,8 +412,8 @@ public class MapperXmlServiceImpl implements MapperXmlService {
             xmlLines.add(BaseConstant.SINGLE_INDENT + "<where>");
             xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + config.getNotDeletedSql());
             for (PropertyDTO idProperty : persistence.getIdProperties()) {
-                xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + idProperty.getColumnName() + " = #{"
-                        + idProperty.getPropertyName() + "}");
+                xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + idProperty.getColumnName() + " = "
+                        + param(idProperty));
             }
             xmlLines.add(BaseConstant.SINGLE_INDENT + "</where>");
             xmlLines.add("</update>");
@@ -435,8 +435,8 @@ public class MapperXmlServiceImpl implements MapperXmlService {
                 xmlLines.add(BaseConstant.SINGLE_INDENT + "DELETE FROM " + tableAnalysis.getTableName());
                 xmlLines.add(BaseConstant.SINGLE_INDENT + "<where>");
                 for (PropertyDTO indexProperty : deleteByIndexMethod.getIndexProperties()) {
-                    xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + indexProperty.getColumnName() + " = #{"
-                            + indexProperty.getPropertyName() + "}");
+                    xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + indexProperty.getColumnName() + " = "
+                            + param(indexProperty));
                 }
                 xmlLines.add(BaseConstant.SINGLE_INDENT + "</where>");
                 xmlLines.add("</delete>");
@@ -447,8 +447,8 @@ public class MapperXmlServiceImpl implements MapperXmlService {
                 xmlLines.add(BaseConstant.SINGLE_INDENT + "<where>");
                 xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + config.getNotDeletedSql());
                 for (PropertyDTO indexProperty : deleteByIndexMethod.getIndexProperties()) {
-                    xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + indexProperty.getColumnName() + " = #{"
-                            + indexProperty.getPropertyName() + "}");
+                    xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + indexProperty.getColumnName() + " = "
+                            + param(indexProperty));
                 }
                 xmlLines.add(BaseConstant.SINGLE_INDENT + "</where>");
                 xmlLines.add("</update>");
@@ -474,14 +474,34 @@ public class MapperXmlServiceImpl implements MapperXmlService {
                     xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + config.getNotDeletedSql());
                 }
                 xmlLines.add(BaseConstant.DOUBLE_INDENT + "AND " + bizId.getColumnName() + String.format(
-                        " IN (<foreach collection=\"%s\" item=\"one\" separator=\",\">#{one}</foreach>)",
-                        English.plural(MoreStringUtils.toLowerCamel(bizId.getPropertyName()))));
+                        " IN (<foreach collection=\"%s\" item=\"one\" separator=\",\">%s</foreach>)",
+                        English.plural(MoreStringUtils.toLowerCamel(bizId.getPropertyName())),
+                        "#{one" + typeHandlerSuffix(bizId) + "}"));
                 xmlLines.add(BaseConstant.SINGLE_INDENT + "</where>");
                 xmlLines.add("</select>");
                 xmlLines.add("");
             }
         }
         return xmlLines;
+    }
+
+    /**
+     * 生成参数占位符，枚举属性带上专属typeHandler
+     */
+    private String param(PropertyDTO property) {
+        return param("", property);
+    }
+
+    private String param(String pathPrefix, PropertyDTO property) {
+        return "#{" + pathPrefix + property.getPropertyName() + typeHandlerSuffix(property) + "}";
+    }
+
+    private String typeHandlerSuffix(PropertyDTO property) {
+        return property.getTypeHandler() == null ? "" : ",typeHandler=" + property.getTypeHandler();
+    }
+
+    private String typeHandlerAttribute(PropertyDTO property) {
+        return property.getTypeHandler() == null ? "" : " typeHandler=\"" + property.getTypeHandler() + "\"";
     }
 
     private String concatXmlComment(TableAnalysisDTO persistence) {

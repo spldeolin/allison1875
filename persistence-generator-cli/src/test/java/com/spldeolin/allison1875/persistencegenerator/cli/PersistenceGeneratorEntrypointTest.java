@@ -83,6 +83,30 @@ class PersistenceGeneratorEntrypointTest {
         assertFalse(Files.exists(project.resolve("src/main/java/com/example/generated/design/TOrderDesign.java")));
         assertTrue(Files.readString(entity).contains("@Data"));
         assertTrue(Files.readString(entity).contains("Any modifications may be overwritten"));
+        String mapperContent = Files.readString(mapper);
+        assertTrue(mapperContent.contains("@Mapper"));
+        assertTrue(mapperContent.contains("import org.apache.ibatis.annotations.Mapper;"));
+    }
+
+    @Test
+    void annotatesExistingMapperWithMapperAnnotation(@TempDir Path project) throws Exception {
+        Files.createDirectories(project.resolve("src/main/java/com/example/mapper"));
+        initGit(project);
+        Files.writeString(project.resolve("src/main/java/com/example/mapper/TOrderMapper.java"),
+                "package com.example.mapper;\n\npublic interface TOrderMapper {\n}\n");
+
+        int exitCode = PersistenceGeneratorEntrypoint.run(new String[] {
+                "--module=" + project,
+                "--entity-package=com.example.entity",
+                "--mapper-package=com.example.mapper",
+                "--mapper-xml-dir=src/main/resources/mapper",
+                "--ddl=CREATE TABLE t_order (id BIGINT PRIMARY KEY)"
+        }, new PrintStream(new ByteArrayOutputStream()), new PrintStream(new ByteArrayOutputStream()));
+
+        assertEquals(0, exitCode);
+        String mapperContent = Files.readString(project.resolve("src/main/java/com/example/mapper/TOrderMapper.java"));
+        assertTrue(mapperContent.contains("@Mapper"));
+        assertTrue(mapperContent.contains("import org.apache.ibatis.annotations.Mapper;"));
     }
 
     @Test
@@ -130,6 +154,47 @@ class PersistenceGeneratorEntrypointTest {
         assertTrue(result.get("error").asText().contains("BLOB"));
         assertTrue(err.toString(StandardCharsets.UTF_8).isEmpty());
         assertFalse(Files.exists(project.resolve("src/main/java/com/example/entity/TUnsupportedEntity.java")));
+    }
+
+    @Test
+    void mapsEnumColumnDeclaredInComment(@TempDir Path project) throws Exception {
+        Files.createDirectories(project.resolve("src/main/java"));
+        initGit(project);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        String ddl = "CREATE TABLE `t_order` ("
+                + "`id` bigint NOT NULL AUTO_INCREMENT,"
+                + "`status` enum('PENDING','PAID','CANCELLED') NOT NULL "
+                + "COMMENT '订单状态 @enum com.example.enums.OrderStatusEnum',"
+                + "PRIMARY KEY (`id`), KEY `idx_status` (`status`)"
+                + ") ENGINE=InnoDB;";
+
+        int exitCode = PersistenceGeneratorEntrypoint.run(new String[] {
+                "--module=" + project,
+                "--entity-package=com.example.entity",
+                "--mapper-package=com.example.mapper",
+                "--mapper-xml-dir=src/main/resources/mapper",
+                "--ddl=" + ddl,
+                "--format=json"
+        }, new PrintStream(out), new PrintStream(err));
+
+        assertEquals(0, exitCode, err.toString(StandardCharsets.UTF_8));
+        Path entity = project.resolve("src/main/java/com/example/entity/TOrderEntity.java");
+        Path typeHandler = project.resolve(
+                "src/main/java/com/example/entity/typehandler/OrderStatusEnumTypeHandler.java");
+        Path mapper = project.resolve("src/main/java/com/example/mapper/TOrderMapper.java");
+        Path xml = project.resolve("src/main/resources/mapper/TOrderMapper.xml");
+        assertTrue(Files.exists(typeHandler));
+
+        String entityContent = Files.readString(entity);
+        assertTrue(entityContent.contains("import com.example.enums.OrderStatusEnum;"));
+        assertTrue(entityContent.contains("OrderStatusEnum status;"));
+        assertFalse(entityContent.contains("@enum"));
+
+        assertTrue(Files.readString(mapper).contains("import com.example.enums.OrderStatusEnum;"));
+        String xmlContent = Files.readString(xml);
+        assertTrue(xmlContent.contains("typeHandler=\"com.example.entity.typehandler.OrderStatusEnumTypeHandler\""));
+        assertTrue(xmlContent.contains("#{status,typeHandler=com.example.entity.typehandler.OrderStatusEnumTypeHandler}"));
     }
 
     @Test

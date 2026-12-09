@@ -77,6 +77,7 @@ public class MapperCoidServiceImpl implements MapperCoidService {
             if (!mapper.isInterface()) {
                 throw new IllegalStateException("primaryType is not a interface.");
             }
+            ensureMapperAnnotation(mapper);
 
             // 删除Mapper中所有声明了NoModifyAnnounce的方法
             for (MethodDeclaration method : mapper.getMethods()) {
@@ -101,6 +102,7 @@ public class MapperCoidServiceImpl implements MapperCoidService {
             javadoc.addBlockTag(new JavadocBlockTag(Type.SEE, dataModelGeneration.getDtoName()));
             mapper.setPublic(true).setInterface(true).setName(persistence.getMapperName());
             mapper.setInterface(true);
+            ensureMapperAnnotation(mapper);
             cu.addType(mapper);
         }
 
@@ -190,8 +192,8 @@ public class MapperCoidServiceImpl implements MapperCoidService {
         queryByIds.setName(methodName);
         String varsName = English.plural(MoreStringUtils.toLowerCamel(bizId.getPropertyName()));
         Parameter parameter = parseParameter(
-                "@org.apache.ibatis.annotations.Param(\"" + varsName + "\") java.util.List<" + bizId.getJavaType()
-                        .getSimpleName() + "> " + varsName);
+                "@org.apache.ibatis.annotations.Param(\"" + varsName + "\") java.util.List<" + typeName(bizId)
+                        + "> " + varsName);
         queryByIds.addParameter(parameter);
         queryByIds.setBody(null);
         queryByIds.setJavadocComment(comment);
@@ -208,7 +210,7 @@ public class MapperCoidServiceImpl implements MapperCoidService {
         MethodDeclaration queryByIdsEachId = new MethodDeclaration();
         String comment = concatMapperMethodComment(args.getTableAnalysisDTO(), "根据多个ID查询，并以ID作为key映射到Map");
         String varName = MoreStringUtils.toLowerCamel(bizId.getPropertyName());
-        String pkTypeName = bizId.getJavaType().getSimpleName();
+        String pkTypeName = typeName(bizId);
         queryByIdsEachId.addAnnotation(parseAnnotation("@org.apache.ibatis.annotations.MapKey(\"" + varName + "\")"));
         queryByIdsEachId.setType(
                 parseType("java.util.Map<" + pkTypeName + ", " + args.getEntityGeneration().getDtoQualifier() + ">"));
@@ -235,14 +237,14 @@ public class MapperCoidServiceImpl implements MapperCoidService {
             if (args.getTableAnalysisDTO().getIdProperties().size() == 1) {
                 PropertyDTO onlyPk = Iterables.getOnlyElement(args.getTableAnalysisDTO().getIdProperties());
                 String varName = MoreStringUtils.toLowerCamel(onlyPk.getPropertyName());
-                Parameter parameter = parseParameter(onlyPk.getJavaType().getSimpleName() + " " + varName);
+                Parameter parameter = parseParameter(typeName(onlyPk) + " " + varName);
                 queryById.addParameter(parameter);
             } else {
                 for (PropertyDTO pk : args.getTableAnalysisDTO().getIdProperties()) {
                     String varName = MoreStringUtils.toLowerCamel(pk.getPropertyName());
                     Parameter parameter = parseParameter(
-                            "@org.apache.ibatis.annotations.Param(\"" + varName + "\")" + pk.getJavaType()
-                                    .getSimpleName() + " " + varName);
+                            "@org.apache.ibatis.annotations.Param(\"" + varName + "\")" + typeName(pk) + " "
+                                    + varName);
                     queryById.addParameter(parameter);
                 }
             }
@@ -263,7 +265,7 @@ public class MapperCoidServiceImpl implements MapperCoidService {
                     "根据多个ID查询，并以ID作为key映射到Map");
             PropertyDTO onlyPk = Iterables.getOnlyElement(args.getTableAnalysisDTO().getIdProperties());
             String varName = MoreStringUtils.toLowerCamel(onlyPk.getPropertyName());
-            String pkTypeName = onlyPk.getJavaType().getSimpleName();
+            String pkTypeName = typeName(onlyPk);
             queryByIdsEachId.addAnnotation(
                     parseAnnotation("@org.apache.ibatis.annotations.MapKey(\"" + varName + "\")"));
             queryByIdsEachId.setType(parseType(
@@ -350,8 +352,8 @@ public class MapperCoidServiceImpl implements MapperCoidService {
             queryByIds.setName(methodName);
             String varsName = English.plural(MoreStringUtils.toLowerCamel(onlyPk.getPropertyName()));
             Parameter parameter = parseParameter(
-                    "@org.apache.ibatis.annotations.Param(\"" + varsName + "\") java.util.List<" + onlyPk.getJavaType()
-                            .getSimpleName() + "> " + varsName);
+                    "@org.apache.ibatis.annotations.Param(\"" + varsName + "\") java.util.List<" + typeName(onlyPk)
+                            + "> " + varsName);
             queryByIds.addParameter(parameter);
             queryByIds.setBody(null);
             queryByIds.setJavadocComment(comment);
@@ -393,14 +395,13 @@ public class MapperCoidServiceImpl implements MapperCoidService {
         if (args.getTableAnalysisDTO().getIdProperties().size() == 1) {
             PropertyDTO onlyPk = Iterables.getOnlyElement(args.getTableAnalysisDTO().getIdProperties());
             String varName = MoreStringUtils.toLowerCamel(onlyPk.getPropertyName());
-            Parameter parameter = parseParameter(onlyPk.getJavaType().getSimpleName() + " " + varName);
+            Parameter parameter = parseParameter(typeName(onlyPk) + " " + varName);
             deleteById.addParameter(parameter);
         } else {
             for (PropertyDTO pk : args.getTableAnalysisDTO().getIdProperties()) {
                 String varName = MoreStringUtils.toLowerCamel(pk.getPropertyName());
                 Parameter parameter = parseParameter(
-                        "@org.apache.ibatis.annotations.Param(\"" + varName + "\")" + pk.getJavaType().getSimpleName()
-                                + " " + varName);
+                        "@org.apache.ibatis.annotations.Param(\"" + varName + "\")" + typeName(pk) + " " + varName);
                 deleteById.addParameter(parameter);
             }
         }
@@ -424,6 +425,27 @@ public class MapperCoidServiceImpl implements MapperCoidService {
             args.getMapper().getMembers().addLast(updateById);
         }
         return methodName;
+    }
+
+    /**
+     * 确保Mapper接口带有@Mapper注解，兼容以注解作为扫描条件的宿主项目
+     */
+    private void ensureMapperAnnotation(ClassOrInterfaceDeclaration mapper) {
+        boolean annotated = mapper.getAnnotations().stream().anyMatch(annotation -> {
+            String name = annotation.getNameAsString();
+            return "Mapper".equals(name) || "org.apache.ibatis.annotations.Mapper".equals(name);
+        });
+        if (!annotated) {
+            mapper.addAnnotation(parseAnnotation("@org.apache.ibatis.annotations.Mapper"));
+        }
+    }
+
+    /**
+     * 枚举属性在方法签名中使用全限定名，以便extractQualifiedTypeToImport统一抽取import
+     */
+    private String typeName(PropertyDTO property) {
+        return property.getTypeHandler() == null ? property.getJavaType().getSimpleName()
+                : property.getJavaType().getQualifier();
     }
 
     private String concatMapperMethodComment(TableAnalysisDTO persistence, String methodDescription) {

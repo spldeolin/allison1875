@@ -163,6 +163,7 @@ public class PersistenceGeneratorEntrypoint {
                 .ignoreColumns(options.ignoreColumns)
                 .enableGenerateDesign(false)
                 .isEntityEndWithEntity(true)
+                .getEnumCodeMethodName("getCode")
                 .deletedSql(options.deletedSql)
                 .notDeletedSql(options.notDeletedSql)
                 .build();
@@ -371,6 +372,9 @@ public class PersistenceGeneratorEntrypoint {
                   - Rejects unsupported database column types before writing files.
                   - Uses Lombok, Entity suffix, and no-modify-announce.
                   - Reads author from git user.name.
+                  - Maps a column to an existing enum when its comment contains
+                    '@enum <fully.qualified.EnumClass>'; generates entity.typehandler.<Enum>TypeHandler
+                    and references it explicitly in the Mapper XML.
                   - Relative module paths resolve from the current working directory.
                   - Relative mapper XML paths resolve from --module.
                 """;

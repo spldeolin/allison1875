@@ -33,6 +33,7 @@ import com.spldeolin.allison1875.persistencegenerator.service.EntityGeneratorSer
 import com.spldeolin.allison1875.persistencegenerator.service.MapperCoidService;
 import com.spldeolin.allison1875.persistencegenerator.service.MapperXmlService;
 import com.spldeolin.allison1875.persistencegenerator.service.TableAnalyzerService;
+import com.spldeolin.allison1875.persistencegenerator.service.TypeHandlerGeneratorService;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -58,6 +59,9 @@ public class PersistenceGenerator implements Allison1875Game {
     private DesignGeneratorService designGeneratorService;
 
     @Inject
+    private TypeHandlerGeneratorService typeHandlerGeneratorService;
+
+    @Inject
     private Config config;
 
     @Inject
@@ -72,6 +76,9 @@ public class PersistenceGenerator implements Allison1875Game {
             log.warn("no tables detected");
             return;
         }
+
+        // 为枚举列生成专属TypeHandler
+        typeHandlerGeneratorService.generateTypeHandlers(tableAnalyses);
 
         Mutable<CompilationUnit> joinChainCu = new MutableObject<>();
         for (TableAnalysisDTO tableAnalysis : tableAnalyses) {

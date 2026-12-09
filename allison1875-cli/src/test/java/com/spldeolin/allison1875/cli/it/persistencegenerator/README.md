@@ -45,6 +45,13 @@ SQL 语句）、Design 文件。
 - 工具打印 warn 日志（"unsupport jbdcType"）但不中断生成
 - 其他受支持字段正常生成
 
+### EnumColumnItTest
+
+- 验证列注释中的 `@enum <枚举类全限定名>` 声明将列映射到目标项目现成的枚举类
+- Entity 字段类型、字段 Javadoc（指令被剥离）与 Mapper 方法签名使用该枚举
+- 在 `entity.typehandler` 子包生成 `{EnumSimpleName}TypeHandler`，以枚举 code 与数据库列值互转
+- Mapper XML 的 `resultMap` 与全部 `#{}` 占位符显式引用该 TypeHandler，不依赖全局 EnumTypeHandler
+
 ---
 
 ## 主键与索引策略

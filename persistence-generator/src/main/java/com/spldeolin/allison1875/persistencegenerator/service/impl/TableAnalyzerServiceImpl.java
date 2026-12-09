@@ -37,7 +37,10 @@ import com.google.common.collect.Table;
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
 import com.spldeolin.allison1875.common.config.Config;
+import com.spldeolin.allison1875.common.config.DomainContext;
+import com.spldeolin.allison1875.common.exception.Allison1875Exception;
 import com.spldeolin.allison1875.common.util.CollectionUtils;
+import com.spldeolin.allison1875.common.util.CompilationUnitUtils;
 import com.spldeolin.allison1875.common.util.MoreStringUtils;
 import com.spldeolin.allison1875.common.util.WildcardUtils;
 import com.spldeolin.allison1875.persistencegenerator.dto.IndexDTO;
@@ -46,6 +49,7 @@ import com.spldeolin.allison1875.persistencegenerator.exception.IgnoredRequiredC
 import com.spldeolin.allison1875.persistencegenerator.facade.dto.JavaTypeDTO;
 import com.spldeolin.allison1875.persistencegenerator.facade.dto.PropertyDTO;
 import com.spldeolin.allison1875.persistencegenerator.service.TableAnalyzerService;
+import com.spldeolin.allison1875.persistencegenerator.util.EnumCommentUtils;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -82,6 +86,11 @@ public class TableAnalyzerServiceImpl implements TableAnalyzerService {
         for (TableAnalysisDTO tableAnalysis : tableAnalyses) {
 
             removeIgnoredProperties(tableAnalysis);
+
+            // 忽略列剔除后，再解析注释中的枚举声明，让枚举列通过后续的不支持类型检查
+            for (PropertyDTO property : tableAnalysis.getProperties()) {
+                applyEnumColumn(property);
+            }
 
             removeUnsupportedProperties(tableAnalysis);
 
@@ -237,6 +246,26 @@ public class TableAnalyzerServiceImpl implements TableAnalyzerService {
             return new JavaTypeDTO().setClass(Double.class);
         }
         return null;
+    }
+
+    /**
+     * 列注释中声明了 {@code @enum <枚举类全限定名>} 时，将该列映射到声明的现成枚举类，并登记专属TypeHandler
+     */
+    private void applyEnumColumn(PropertyDTO property) {
+        EnumCommentUtils.extractEnumQualifier(property.getDescription()).ifPresent(qualifier -> {
+            if (!qualifier.contains(".")) {
+                throw new Allison1875Exception("@enum 之后需要枚举类的全限定名，column="
+                        + property.getColumnName() + ", qualifier=" + qualifier);
+            }
+            String simpleName = MoreStringUtils.splitAndGetLastPart(qualifier, ".");
+            property.setJavaType(new JavaTypeDTO().setSimpleName(simpleName).setQualifier(qualifier));
+            property.setTypeHandler(
+                    DomainContext.get().getEntityPackage() + ".typehandler." + simpleName + "TypeHandler");
+            if (CompilationUnitUtils.tryFindCu(DomainContext.get().getEnumSourceRoot(), qualifier).isEmpty()) {
+                log.warn("enum type not found in enum source root, qualifier={}", qualifier);
+            }
+            property.setDescription(EnumCommentUtils.stripEnumDirective(property.getDescription()));
+        });
     }
 
     private String endWith() {
