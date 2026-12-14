@@ -115,14 +115,18 @@ public class MapperCoidServiceImpl implements MapperCoidService {
     }
 
     private String concatMapperDescription(TableAnalysisDTO persistence) {
-        return persistence.getDescrption() + BaseConstant.JAVA_DOC_NEW_LINE + persistence.getTableName();
+        return persistence.getDescrption() + BaseConstant.JAVA_DOC_NEW_LINE + persistence.getTableName()
+                + BaseConstant.JAVA_DOC_NEW_LINE + BaseConstant.JAVA_DOC_NEW_LINE
+                + "SQL约定：状态等大小写敏感的值一律以#{param}绑定传入，禁止在SQL文本中写字符串字面量（部分国产库的方言插件会小写化SQL文本）；"
+                + "自增列不得显式插入；分页使用LIMIT offset, count。";
     }
 
     @Override
     public String generateBatchInsertEvenNullMethodToMapper(GenerateMethodToMapperArgs args) {
         String methodName = antiDuplicationService.getNewMethodNameIfExist("batchInsertEvenNull", args.getMapper());
         MethodDeclaration insert = new MethodDeclaration();
-        String comment = concatMapperMethodComment(args.getTableAnalysisDTO(), "批量插入，为null的属性会被作为null插入");
+        String comment = concatMapperMethodComment(args.getTableAnalysisDTO(),
+                "批量插入，为null的属性会被作为null插入；自增列由数据库生成，不参与插入");
         insert.setJavadocComment(comment);
         insert.setType(PrimitiveType.intType());
         insert.setName(methodName);
@@ -138,7 +142,9 @@ public class MapperCoidServiceImpl implements MapperCoidService {
     public String generateBatchInsertMethodToMapper(GenerateMethodToMapperArgs args) {
         String methodName = antiDuplicationService.getNewMethodNameIfExist("batchInsert", args.getMapper());
         MethodDeclaration insert = new MethodDeclaration();
-        String comment = concatMapperMethodComment(args.getTableAnalysisDTO(), "批量插入");
+        String comment = concatMapperMethodComment(args.getTableAnalysisDTO(),
+                "批量插入；以分号拼接多条INSERT语句，要求连接允许多语句（MySQL需allowMultiQueries=true），"
+                        + "目标库不支持时改用insert或ExecutorType.BATCH");
         insert.setJavadocComment(comment);
         insert.setType(PrimitiveType.intType());
         insert.setName(methodName);

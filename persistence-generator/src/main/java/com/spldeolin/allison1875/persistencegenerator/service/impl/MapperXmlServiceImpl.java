@@ -61,14 +61,18 @@ public class MapperXmlServiceImpl implements MapperXmlService {
         if (methodName == null) {
             return Lists.newArrayList();
         }
+        // 自增列由数据库生成：部分国产库（信创）不接受向自增/IDENTITY 列显式写 NULL，MySQL 只是恰好忽略。
+        // 因此不能复用含全列的 <sql id="all"/>，而是内联一份排除自增列的列清单。
+        List<PropertyDTO> insertProperties = insertProperties(persistence);
         List<String> xmlLines = Lists.newArrayList();
         xmlLines.add(String.format("<insert id=\"%s\">", methodName));
         xmlLines.add(BaseConstant.SINGLE_INDENT + String.format("INSERT INTO %s", persistence.getTableName()));
-        xmlLines.add(BaseConstant.DOUBLE_INDENT + "( <include refid=\"all\"/> )");
+        xmlLines.add(BaseConstant.DOUBLE_INDENT + "( " + Joiner.on(", ").join(insertProperties.stream()
+                .map(PropertyDTO::getColumnName).collect(Collectors.toList())) + " )");
         xmlLines.add(BaseConstant.SINGLE_INDENT + "VALUES");
         xmlLines.add(BaseConstant.DOUBLE_INDENT + "<foreach collection=\"entities\" item=\"one\" separator=\",\">(");
         xmlLines.addAll(TextUtils.formatLines(BaseConstant.TREBLE_INDENT,
-                persistence.getProperties().stream().map(p -> param("one.", p)).collect(Collectors.toList()), 120));
+                insertProperties.stream().map(p -> param("one.", p)).collect(Collectors.toList()), 120));
         xmlLines.add(BaseConstant.DOUBLE_INDENT + ")</foreach>");
         xmlLines.add("</insert>");
         xmlLines.add("");
@@ -87,7 +91,7 @@ public class MapperXmlServiceImpl implements MapperXmlService {
                     property.getPropertyName(), property.getColumnName()));
         }
         xmlLines.add(BaseConstant.DOUBLE_INDENT + "</trim>");
-        xmlLines.add(BaseConstant.DOUBLE_INDENT + "<trim prefix=\"VALUE (\" suffix=\")\" suffixOverrides=\",\">");
+        xmlLines.add(BaseConstant.DOUBLE_INDENT + "<trim prefix=\"VALUES (\" suffix=\")\" suffixOverrides=\",\">");
         for (PropertyDTO property : persistence.getProperties()) {
             xmlLines.add(BaseConstant.TREBLE_INDENT + String.format("<if test=\"one.%s!=null\"> %s, </if>",
                     property.getPropertyName(), param("one.", property)));
@@ -486,6 +490,14 @@ public class MapperXmlServiceImpl implements MapperXmlService {
     }
 
     /**
+     * insert语句参与插入的列：自增列有意排除，由数据库生成
+     */
+    private List<PropertyDTO> insertProperties(TableAnalysisDTO persistence) {
+        return persistence.getProperties().stream().filter(p -> !Boolean.TRUE.equals(p.getIsAutoIncrement()))
+                .collect(Collectors.toList());
+    }
+
+    /**
      * 生成参数占位符，枚举属性带上专属typeHandler
      */
     private String param(PropertyDTO property) {
@@ -516,6 +528,8 @@ public class MapperXmlServiceImpl implements MapperXmlService {
     private List<String> getGeneratedLines(List<List<String>> sourceCodes, TableAnalysisDTO persistence) {
         List<String> auto = Lists.newArrayList();
         auto.add(BaseConstant.SINGLE_INDENT + concatXmlComment(persistence).replace("<!--", "<!-- " + startMark));
+        auto.add(BaseConstant.SINGLE_INDENT + "<!-- 信创兼容：方言插件会小写化SQL文本，状态等大小写敏感值必须以#{}绑定参数传入，"
+                + "禁止在本区块写字符串字面量；自增列不得显式插入；分页使用LIMIT offset, count。 -->");
         auto.add("");
         for (List<String> sourceCode : sourceCodes) {
             if (CollectionUtils.isNotEmpty(sourceCode)) {
